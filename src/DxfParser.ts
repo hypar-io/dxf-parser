@@ -1,5 +1,6 @@
 import { Readable } from 'stream';
 import AUTO_CAD_COLOR_INDEX from './AutoCadColorIndex.js';
+import { binaryDxfToLines, isBinaryDxf, toUint8Array } from './binaryDxf.js';
 import DxfArrayScanner, { IGroup, logUndefinedTypeWarningSummary, resetUndefinedTypeWarnings } from './DxfArrayScanner.js';
 
 import Face from './entities/3dface.js';
@@ -197,13 +198,21 @@ export default class DxfParser {
 		registerDefaultEntityHandlers(this);
 	}
 
-	public parse(source: string) {
+	/**
+	 * @param source - ASCII DXF text, or the bytes of a DXF file as an ArrayBuffer or typed array.
+	 * Bytes that start with the "AutoCAD Binary DXF" sentinel are read as binary DXF; other bytes are decoded as UTF-8 text.
+	 */
+	public parse(source: string | ArrayBuffer | ArrayBufferView) {
 		if (typeof source === 'string') {
-			return this._parse(source);
-		} else {
-			console.error('Cannot read dxf source of type `' + typeof (source));
-			return null;
+			return this._parse(this._splitStringByNewline(source));
 		}
+		if (Object.prototype.toString.call(source) === '[object ArrayBuffer]' || ArrayBuffer.isView(source)) {
+			const bytes = toUint8Array(source);
+			if (isBinaryDxf(bytes)) return this._parse(binaryDxfToLines(bytes));
+			return this._parse(this._splitStringByNewline(new TextDecoder('utf-8').decode(bytes)));
+		}
+		console.error('Cannot read dxf source of type `' + typeof (source));
+		return null;
 	}
 
 	public registerEntityHandler(handlerType: new () => IGeometry) {
@@ -211,7 +220,7 @@ export default class DxfParser {
 		this._entityHandlers[instance.ForEntityName] = instance;
 	}
 
-	public parseSync(source: string) {
+	public parseSync(source: string | ArrayBuffer | ArrayBufferView) {
 		return this.parse(source);
 	}
 
@@ -226,7 +235,7 @@ export default class DxfParser {
 			});
 			stream.on('end', () => {
 				try {
-					res(self._parse(dxfString));
+					res(self._parse(self._splitStringByNewline(dxfString)));
 				} catch (err) {
 					rej(err);
 				}
@@ -264,13 +273,12 @@ export default class DxfParser {
 		return lines;
 	};
 
-	private _parse(dxfString: string) {
+	private _parse(dxfLinesArray: string[]) {
 		// Reset warning counters for this parse operation
 		resetUndefinedTypeWarnings();
 
 		const dxf = {} as IDxf;
 		let lastHandle = 0;
-		const dxfLinesArray = this._splitStringByNewline(dxfString);
 
 		const scanner = new DxfArrayScanner(dxfLinesArray);
 		if (!scanner.hasNext()) throw Error('Empty file');
