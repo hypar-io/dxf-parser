@@ -124,9 +124,13 @@ export interface IDxf {
 export default class DxfParser {
     private _entityHandlers;
     constructor();
-    parse(source: string): IDxf | null;
+    /**
+     * @param source - ASCII DXF text, or the bytes of a DXF file as an ArrayBuffer or typed array.
+     * Bytes that start with the "AutoCAD Binary DXF" sentinel are read as binary DXF; other bytes are decoded as UTF-8 text.
+     */
+    parse(source: string | ArrayBuffer | ArrayBufferView): IDxf | null;
     registerEntityHandler(handlerType: new () => IGeometry): void;
-    parseSync(source: string): IDxf | null;
+    parseSync(source: string | ArrayBuffer | ArrayBufferView): IDxf | null;
     parseStream(stream: Readable): Promise<IDxf>;
     private _splitStringByNewline;
     private _parse;
